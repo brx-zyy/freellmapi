@@ -1,0 +1,45 @@
+name: Electron preload loopback-origin regression
+
+on:
+  push:
+    branches:
+      - ci/electron-preload-session-exposure-20261211
+
+permissions:
+  contents: read
+
+jobs:
+  electron-preload-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out test harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+
+      - name: Check out upstream source under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tashfeenahmed/freellmapi
+          ref: 3251ddd19b5a2b23d3cf9c321bb844290116384e
+          path: upstream
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install pinned desktop dependencies
+        working-directory: upstream/desktop
+        run: npm ci
+
+      - name: Build the actual upstream preload
+        working-directory: upstream/desktop
+        run: npx esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=build/preload.cjs
+
+      - name: Run Electron cross-port preload proof
+        working-directory: upstream/desktop
+        env:
+          PRELOAD_PATH: ${{ github.workspace }}/upstream/desktop/build/preload.cjs
+        run: xvfb-run -a ./node_modules/.bin/electron --no-sandbox ${{ github.workspace }}/harness/electron-preload-proof.cjs
