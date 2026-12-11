@@ -1,0 +1,47 @@
+name: Backup restore excluded-table bypass proof
+
+on:
+  push:
+    branches:
+      - ci/electron-preload-session-exposure-20261211
+    paths:
+      - backup-exclusion-proof.test.ts
+      - .github/workflows/backup-exclusion-proof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  restore-exclusion-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out test harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+
+      - name: Check out upstream source under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tashfeenahmed/freellmapi
+          ref: 3251ddd19b5a2b23d3cf9c321bb844290116384e
+          path: upstream
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: upstream/package-lock.json
+
+      - name: Install upstream dependencies
+        working-directory: upstream
+        run: npm ci
+
+      - name: Inject focused regression proof
+        run: cp harness/backup-exclusion-proof.test.ts upstream/server/src/__tests__/routes/backup-exclusion-bypass.ci.test.ts
+
+      - name: Run focused upstream service test
+        working-directory: upstream
+        run: npm run test -w server -- src/__tests__/routes/backup-exclusion-bypass.ci.test.ts
