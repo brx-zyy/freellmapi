@@ -45,3 +45,4 @@ describe('CI proof: bracket-quoted excluded-table restore bypass', () => {
     console.log('CONFIRMED: the restore deleted the existing account and invalidated its session.');
   });
 });
+
