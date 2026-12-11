@@ -36,3 +36,4 @@ describe('CI regression: bracket-quoted excluded-table writes are rejected', () 
     console.log('FIX CONFIRMED: bracket-quoted DELETE was rejected; user and session remain intact.');
   });
 });
+
