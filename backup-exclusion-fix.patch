@@ -1,0 +1,11 @@
+diff --git a/server/src/services/backups.ts b/server/src/services/backups.ts
+index 0000000..0000000 100644
+--- a/server/src/services/backups.ts
++++ b/server/src/services/backups.ts
+@@ -1,6 +1,6 @@
+ const EXCLUDED_STATEMENT_RE = new RegExp(
+   `\\b(?:INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DELETE\\s+FROM|UPDATE(?:\\s+OR\\s+\\w+)?|DROP\\s+TABLE)` +
+-    `\\s+(?:"?main"?\\s*\\.\\s*)?"?(?:${[...EXCLUDED_TABLES].join('|')})"?\\b`,
++    `\\s+(?:"?main"?\\s*\\.\\s*)?(?:"|\\[)?(?:${[...EXCLUDED_TABLES].join('|')})(?:"|\\])?\\b`,
+   'i',
+ );
