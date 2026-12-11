@@ -1,0 +1,113 @@
+name: OIDC returnTo security regression
+
+on:
+  push:
+    branches:
+      - ci/oidc-returnto-regression-20261211
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  oidc-returnto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: 98f47b5f13031baf2baa3baa0840146289956357
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Inject temporary OIDC exploit and regression tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("server/src/__tests__/routes/auth-oidc.test.ts")
+          s = p.read_text()
+          marker = "  it('rejects callback with missing or mismatched CSRF state cookie', async () => {"
+          tests = r"""
+            it('reproduces cross-origin OIDC exchange-code theft', async () => {
+              process.env.OIDC_ISSUER_URL = idpIssuer;
+              process.env.OIDC_CLIENT_ID = 'freellmapi-test';
+              process.env.OIDC_ALLOWED_EMAILS = 'admin@example.com';
+
+              const maliciousReturnTo = '/' + String.fromCharCode(92) + '127.0.0.1:4200/collect';
+              const { status: cbStatus, location } = await runBrowserOidcFlow(
+                '/api/auth/oidc/login?returnTo=' + encodeURIComponent(maliciousReturnTo),
+              );
+              expect(cbStatus).toBe(302);
+
+              const redirected = new URL(location, appOrigin);
+              expect(redirected.origin).toBe('http://127.0.0.1:4200');
+              expect(redirected.hash).toMatch(/^#oidc_code=/);
+              const code = redirected.hash.slice('#oidc_code='.length);
+
+              const exchangeRes = await fetch(appOrigin + '/api/auth/oidc/exchange', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code }),
+              });
+              expect(exchangeRes.status).toBe(200);
+              const { token, email } = await exchangeRes.json() as { token: string; email: string };
+              expect(email).toBe('admin@example.com');
+
+              const meRes = await fetch(appOrigin + '/api/auth/me', {
+                headers: { Authorization: 'Bearer ' + token },
+              });
+              expect(meRes.status).toBe(200);
+              expect(await meRes.json()).toMatchObject({ email: 'admin@example.com', authSource: 'oidc' });
+            });
+
+            it('keeps OIDC callback redirects same-origin for backslash returnTo values', async () => {
+              process.env.OIDC_ISSUER_URL = idpIssuer;
+              process.env.OIDC_CLIENT_ID = 'freellmapi-test';
+              process.env.OIDC_ALLOWED_EMAILS = 'admin@example.com';
+
+              const maliciousReturnTo = '/' + String.fromCharCode(92) + '127.0.0.1:4200/collect';
+              const { status: cbStatus, location } = await runBrowserOidcFlow(
+                '/api/auth/oidc/login?returnTo=' + encodeURIComponent(maliciousReturnTo),
+              );
+              expect(cbStatus).toBe(302);
+              expect(new URL(location, appOrigin).origin).toBe(appOrigin);
+            });
+
+          """
+          if marker not in s:
+              raise SystemExit("Could not find OIDC test insertion point")
+          if "reproduces cross-origin OIDC exchange-code theft" in s:
+              raise SystemExit("Temporary tests already present")
+          p.write_text(s.replace(marker, tests + marker, 1))
+          PY
+
+      - name: Prove the vulnerable callback can leak and redeem an exchange code
+        run: npm run test -w server -- src/__tests__/routes/auth-oidc.test.ts -t "reproduces cross-origin OIDC exchange-code theft"
+
+      - name: Apply the minimal backslash rejection in the CI workspace
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("server/src/services/oidc.ts")
+          s = p.read_text()
+          old = """  if (!raw) return '/';
+            // Strictly allow local relative paths (never protocol-relative //evil.com).
+            if (!raw.startsWith('/') || raw.startsWith('//')) return '/';"""
+          new = """  if (!raw) return '/';
+            // Strictly allow local relative paths (never protocol-relative URLs or backslashes).
+            if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\\\')) return '/';"""
+          if old not in s:
+              raise SystemExit("Could not find safeReturnPath implementation")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
+      - name: Verify the regression test passes with the fix
+        run: npm run test -w server -- src/__tests__/routes/auth-oidc.test.ts -t "keeps OIDC callback redirects same-origin"
