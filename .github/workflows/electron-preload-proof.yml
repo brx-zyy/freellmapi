@@ -74,6 +74,17 @@ jobs:
       - name: Inject focused restore proof
         run: cp harness/backup-exclusion-proof.test.ts upstream/server/src/__tests__/routes/backup-exclusion-bypass.ci.test.ts
 
-      - name: Run focused upstream service test
+      - name: Run vulnerable-version proof (expected to demonstrate bypass)
         working-directory: upstream
         run: npm run test -w server -- src/__tests__/routes/backup-exclusion-bypass.ci.test.ts
+
+      - name: Apply proposed fix to CI checkout only
+        working-directory: upstream
+        run: git apply ../harness/backup-exclusion-fix.patch
+
+      - name: Inject fixed regression test
+        run: cp harness/backup-exclusion-fixed.test.ts upstream/server/src/__tests__/routes/backup-exclusion-fixed.ci.test.ts
+
+      - name: Run fixed-version regression test
+        working-directory: upstream
+        run: npm run test -w server -- src/__tests__/routes/backup-exclusion-fixed.ci.test.ts
